@@ -1,0 +1,72 @@
+version: "3.8"
+
+services:
+  traefik-fe2131art:
+    image: traefik:v3.8.0
+    container_name: traefik-fe2131art
+    restart: unless-stopped
+    # No volumes are mounted on purpose. Traefik is stateless in
+    # this package: the dashboard/API is the whole product, and no
+    # routing is configured initially. The file provider is NOT
+    # enabled because its directory (/etc/traefik/dynamic) does not
+    # exist on a fresh install and the provider then logs
+    # "unable to read directory" and never starts (verified live,
+    # see research/terramaster-apps-23.md); users add routes by
+    # editing this compose file (file provider with a mounted
+    # config folder, or the Docker provider with the socket), as
+    # the .lang explains. There is nothing to persist, so no
+    # data mount is shipped.
+    # Dashboard + API only. The traefik entrypoint listens on
+    # 8080 inside the container; the web (:80) and websecure
+    # (:443) entrypoints exist (explicit in the command below)
+    # but are NOT published to the host, so out of the box
+    # Traefik serves the dashboard only and does not proxy
+    # traffic — the same single-port policy as Jenkins' agent
+    # port in #18 and OneDev's SSH port in #19. To proxy
+    # traffic, publish the entrypoint ports in this mapping
+    # (see the .lang).
+    ports:
+      - "18102:8080"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    command:
+      # Dashboard + API on the traefik entrypoint, no auth
+      # (api.insecure); the .lang discloses this and that the
+      # dashboard is for LAN use only.
+      - --api.insecure=true
+      # /ping on the traefik entrypoint, used by the healthcheck.
+      - --ping=true
+      # No providers by default: the Docker provider is off
+      # (its v3.8.0 default), so no Docker socket is needed, and
+      # the file provider is off (see the no-volumes note above).
+      - --providers.docker=false
+      # Entrypoints, explicit so the port decision is visible in
+      # the package: web :80 and websecure :443 exist inside the
+      # container but are not published (see ports above); the
+      # traefik entrypoint :8080 carries the dashboard/API/ping.
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.traefik.address=:8080
+      - --log.level=INFO
+    # No user: line. The image is Alpine-based with no User set
+    # in its config, so it runs as root by default, and there is
+    # no in-image user to match (same reasoning as Gatus #17).
+    healthcheck:
+      # The image ships /bin/sh and busybox wget (verified live),
+      # so the probe is a plain wget on /ping. The image's own
+      # `traefik healthcheck` binary was also verified to answer
+      # OK, but it builds its URL from the entrypoint address and
+      # misbehaves when the host part is empty under a proxy, so
+      # the explicit wget probe is the robust form (see
+      # research/terramaster-apps-23.md). The port is the
+      # container port 8080.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/ping || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 18102
+    protocol: http
