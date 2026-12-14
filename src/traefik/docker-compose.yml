@@ -4,6 +4,8 @@ services:
   __APP_ID__:
     image: traefik:v3.8.0
     container_name: __APP_ID__
+    # Non-root (V1 remediation 2026-12-14): runs as 1000:1000.
+    user: "1000:1000"
     restart: unless-stopped
     # No volumes are mounted on purpose. Traefik is stateless in
     # this package: the dashboard/API is the whole product, and no
@@ -17,8 +19,8 @@ services:
     # the .lang explains. There is nothing to persist, so no
     # data mount is shipped.
     # Dashboard + API only. The traefik entrypoint listens on
-    # 8080 inside the container; the web (:80) and websecure
-    # (:443) entrypoints exist (explicit in the command below)
+    # 8080 inside the container; the web (:8081) and websecure
+    # (:8443) entrypoints exist (explicit in the command below)
     # but are NOT published to the host, so out of the box
     # Traefik serves the dashboard only and does not proxy
     # traffic — the same single-port policy as Jenkins' agent
@@ -41,14 +43,14 @@ services:
       # the file provider is off (see the no-volumes note above).
       - --providers.docker=false
       # Entrypoints, explicit so the port decision is visible in
-      # the package: web :80 and websecure :443 exist inside the
+      # the package: web :8081 and websecure :8443 exist inside the
       # container but are not published (see ports above); the
       # traefik entrypoint :8080 carries the dashboard/API/ping.
-      - --entrypoints.web.address=:80
-      - --entrypoints.websecure.address=:443
+      - --entrypoints.web.address=:8081
+      - --entrypoints.websecure.address=:8443
       - --entrypoints.traefik.address=:8080
       - --log.level=INFO
-    # No user: line. The image is Alpine-based with no User set
+    # V1 remediation 2026-12-14: user: now set explicitly in this file (previously no user field). The image is Alpine-based with no User set
     # in its config, so it runs as root by default, and there is
     # no in-image user to match (same reasoning as Gatus #17).
     healthcheck:
